@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Energía en la Escuela</title>
+  <meta name="description" content="Sistema web de relevamiento y análisis de consumo energético escolar" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="icon" href="data:,">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="./supabase.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">EE</div>
+        <div>
+          <h1>Energía en la Escuela</h1>
+          <p>Relevamiento de consumo energético</p>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-link active" data-view="dashboard">Inicio</button>
+        <button class="nav-link" data-view="survey">Nuevo relevamiento</button>
+        <button class="nav-link" data-view="records">Datos registrados</button>
+        <button class="nav-link" data-view="reports">Resultados</button>
+        <button class="nav-link" data-view="settings">Configuración</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="mini-card">
+          <span class="mini-label">Institución</span>
+          <strong id="schoolName">—</strong>
+        </div>
+        <div class="mini-card">
+          <span class="mini-label">Registros visibles</span>
+          <strong id="miniDatasetInfo">0</strong>
+        </div>
+        <button class="btn btn-secondary btn-block" id="logoutBtn">Cerrar sesión</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="menuBtn" aria-label="Abrir menú">☰</button>
+          <button class="btn btn-secondary hidden" id="backToDashboardBtn" type="button">← Volver al inicio</button>
+          <div>
+            <p class="eyebrow">SISTEMA DE RELEVAMIENTO DE CONSUMO ENERGÉTICO</p>
+            <h2 id="viewTitle">Inicio</h2>
+            <p id="viewSubtitle">Carga, visualización y análisis de registros escolares.</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-secondary" id="printCurrentViewBtn">Imprimir vista</button>
+          <button class="btn btn-secondary" id="downloadCurrentPdfBtn">Descargar PDF</button>
+          <button class="btn btn-primary" id="syncBtn">Sincronizar</button>
+        </div>
+      </header>
+
+      <section class="auth-screen" id="authScreen">
+        <div class="auth-card">
+          <div class="section-title">
+            <h3>Ingresar</h3>
+            <p>Acceso para equipos docentes y estudiantes autorizados.</p>
+          </div>
+          <form id="loginForm" class="grid-form auth-grid">
+            <label>
+              <span>Email</span>
+              <input type="email" name="email" placeholder="energia@escuela.edu.ar" required />
+            </label>
+            <label>
+              <span>Contraseña</span>
+              <input type="password" name="password" placeholder="••••••••" required />
+            </label>
+            <button class="btn btn-primary btn-block span-2" id="loginSubmitBtn" type="submit">Ingresar</button>
+          </form>
+
+          <div style="text-align:center;margin-top:10px;">
+            <button type="button" class="link-btn" id="forgotPasswordBtn">¿Olvidaste tu contraseña?</button>
+          </div>
+
+          <div id="forgotPasswordPanel" class="hidden" style="margin-top:16px;">
+            <div class="auth-divider"><span>recuperar acceso</span></div>
+            <form id="forgotPasswordForm" class="grid-form" style="grid-template-columns:1fr;">
+              <label>
+                <span>Email de la cuenta</span>
+                <input type="email" name="recovery_email" id="recoveryEmailInput" placeholder="energia@escuela.edu.ar" required />
+              </label>
+              <button class="btn btn-secondary btn-block" id="forgotPasswordSubmitBtn" type="submit">Enviar enlace de recuperación</button>
+              <button type="button" class="btn btn-secondary btn-block" id="cancelForgotBtn">Cancelar</button>
+            </form>
+          </div>
+
+          <div class="auth-divider"><span>o crear institución</span></div>
+
+          <form id="signupForm" class="grid-form auth-grid">
+            <label>
+              <span>Nombre de la institución</span>
+              <input type="text" name="school_name" placeholder="Escuela Secundaria N° 12" required />
+            </label>
+            <label>
+              <span>Email</span>
+              <input type="email" name="email" placeholder="admin@escuela.edu.ar" required />
+            </label>
+            <label class="span-2">
+              <span>Contraseña</span>
+              <input type="password" name="password" minlength="6" placeholder="Mínimo 6 caracteres" required />
+            </label>
+            <button class="btn btn-secondary btn-block span-2" id="signupSubmitBtn" type="submit">Crear institución</button>
+          </form>
+
+          <p class="small-note">La primera cuenta queda como administradora de la institución.</p>
+        </div>
+      </section>
+
+      <section class="app-content hidden" id="appContent">
+        <section class="filters panel" id="globalFilters">
+          <div class="section-header">
+            <div>
+              <p class="eyebrow">FILTROS</p>
+              <h3>Segmentación del relevamiento</h3>
+            </div>
+            <span class="status-badge" id="datasetInfo">0 registros</span>
+          </div>
+          <div class="enhanced-filter-grid">
+            <label>
+              <span>Desde</span>
+              <input type="date" id="filterStartDate" />
+            </label>
+            <label>
+              <span>Hasta</span>
+              <input type="date" id="filterEndDate" />
+            </label>
+            <label>
+              <span>Ubicación</span>
+              <select id="filterLocationType"><option value="">Todas</option></select>
+            </label>
+            <label>
+              <span>Turno</span>
+              <select id="filterShift"><option value="">Todos</option></select>
+            </label>
+            <label>
+              <span>Presencia de personas</span>
+              <select id="filterOccupancy">
+                <option value="">Todos</option>
+                <option value="con_personas">Sí hay personas</option>
+                <option value="sin_personas">No hay personas</option>
+              </select>
+            </label>
+            <button class="btn btn-secondary" id="clearFiltersBtn" type="button">Limpiar filtros</button>
+          </div>
+        </section>
+
+        <section class="view" id="dashboardView">
+          <section class="hero panel">
+            <div>
+              <p class="eyebrow">PANTALLA DE INICIO</p>
+              <h3>Operación simple, evidencia útil</h3>
+              <p class="hero-copy">La app permite cargar observaciones reales, revisar registros y detectar consumo innecesario de energía. Sin datos sólidos, cualquier mejora es puro chamuyo.</p>
+            </div>
+            <div class="hero-actions">
+              <button class="btn btn-primary" data-go-view="survey">Cargar nuevo relevamiento</button>
+              <button class="btn btn-secondary" data-go-view="records">Ver datos registrados</button>
+              <button class="btn btn-secondary" data-go-view="reports">Ver resultados</button>
+            </div>
+          </section>
+
+          <div class="kpi-grid dashboard-kpis">
+            <article class="kpi-card"><span>Relevamientos</span><strong id="kpiSurveys">0</strong></article>
+            <article class="kpi-card"><span>Luces relevadas</span><strong id="kpiLights">0</strong></article>
+            <article class="kpi-card"><span>% luces encendidas</span><strong id="kpiLightsOnRate">0%</strong></article>
+            <article class="kpi-card"><span>Espacios sin uso con luces encendidas</span><strong id="kpiWasteSpaces">0</strong></article>
+            <article class="kpi-card"><span>Equipos eléctricos en uso</span><strong id="kpiEquipmentInUse">0</strong></article>
+            <article class="kpi-card"><span>Con luz natural suficiente</span><strong id="kpiNaturalLight">0</strong></article>
+            <article class="kpi-card"><span>Turno más relevado</span><strong id="kpiTopShift">—</strong></article>
+            <article class="kpi-card"><span>Ubicación más observada</span><strong id="kpiTopLocation">—</strong></article>
+          </div>
+
+          <div class="chart-stack">
+            <div class="chart-card"><h3>Registros por ubicación</h3><canvas id="locationChart"></canvas></div>
+            <div class="chart-card"><h3>Registros por turno</h3><canvas id="shiftChart"></canvas></div>
+            <div class="chart-card"><h3>Luz natural</h3><canvas id="naturalLightChart"></canvas></div>
+            <div class="chart-card"><h3>Ocupación del espacio</h3><canvas id="occupancyChart"></canvas></div>
+          </div>
+
+          <section class="insights-card report-grid">
+            <div>
+              <h3>Hallazgos automáticos</h3>
+              <ul id="insightsList" class="bullet-list compact"></ul>
+            </div>
+            <div>
+              <h3>Resumen ejecutivo</h3>
+              <div id="reportSummary" class="report-summary"></div>
+            </div>
+          </section>
+        </section>
+
+        <section class="view hidden" id="surveyView">
+          <section class="grid two-columns">
+            <section class="panel">
+              <div class="section-header">
+                <div>
+                  <p class="eyebrow">FORMULARIO DE CARGA</p>
+                  <h3>Nuevo relevamiento</h3>
+                </div>
+                <span class="status-badge">Carga rápida y validada</span>
+              </div>
+
+              <form id="surveyForm" class="grid-form form-grid-energy">
+                <label>
+                  <span>Ubicación</span>
+                  <select id="locationType" name="location_type" required>
+                    <option value="">Seleccionar</option>
+                    <option>Aula</option>
+                    <option>Pasillo</option>
+                    <option>Oficina</option>
+                    <option>Biblioteca</option>
+                    <option>Otro</option>
+                  </select>
+                </label>
+
+                <label id="locationDetailWrap" class="hidden">
+                  <span>Especificar ubicación</span>
+                  <input type="text" id="locationDetail" name="location_detail" placeholder="Ej. Laboratorio, SUM, Sala de profesores" />
+                </label>
+
+                <label>
+                  <span>Hora</span>
+                  <input type="time" id="surveyTime" name="survey_time" required />
+                </label>
+
+                <label>
+                  <span>Turno</span>
+                  <select id="shift" name="shift" required>
+                    <option value="">Seleccionar</option>
+                    <option>Mañana</option>
+                    <option>Tarde</option>
+                    <option>Vespertino</option>
+                  </select>
+                </label>
+
+                <label>
+                  <span>Fecha</span>
+                  <input type="date" id="surveyDate" name="survey_date" required />
+                </label>
+
+                <label>
+                  <span>Cantidad total de luces</span>
+                  <input type="number" id="totalLights" name="total_lights" min="0" value="0" required />
+                </label>
+
+                <label>
+                  <span>Cantidad de luces encendidas</span>
+                  <input type="number" id="lightsOn" name="lights_on" min="0" value="0" required />
+                </label>
+
+                <fieldset class="checkbox-fieldset span-2">
+                  <legend>Equipos eléctricos en uso</legend>
+                  <div class="checkbox-grid">
+                    <label class="check-chip"><input type="checkbox" name="equipment" value="Ventilador" /> <span>Ventilador</span></label>
+                    <label class="check-chip"><input type="checkbox" name="equipment" value="Computadora" /> <span>Computadora</span></label>
+                    <label class="check-chip"><input type="checkbox" name="equipment" value="Proyector" /> <span>Proyector</span></label>
+                    <label class="check-chip"><input type="checkbox" name="equipment" value="Aire acondicionado" /> <span>Aire acondicionado</span></label>
+                    <label class="check-chip"><input type="checkbox" id="equipmentOtherToggle" name="equipment" value="Otros" /> <span>Otros</span></label>
+                  </div>
+                </fieldset>
+
+                <label id="equipmentOtherWrap" class="span-2 hidden">
+                  <span>Especificar otros equipos</span>
+                  <input type="text" id="equipmentOtherText" name="equipment_other_text" placeholder="Ej. impresora, fotocopiadora, cargadores" />
+                </label>
+
+                <fieldset class="radio-fieldset">
+                  <legend>Uso del espacio</legend>
+                  <div class="radio-stack">
+                    <label class="radio-chip"><input type="radio" name="people_present" value="true" required /> <span>Sí hay personas</span></label>
+                    <label class="radio-chip"><input type="radio" name="people_present" value="false" required /> <span>No hay personas</span></label>
+                  </div>
+                </fieldset>
+
+                <fieldset class="radio-fieldset">
+                  <legend>Luz natural</legend>
+                  <div class="radio-stack">
+                    <label class="radio-chip"><input type="radio" name="natural_light" value="Suficiente" required /> <span>Suficiente</span></label>
+                    <label class="radio-chip"><input type="radio" name="natural_light" value="Insuficiente" required /> <span>Insuficiente</span></label>
+                  </div>
+                </fieldset>
+
+                <label class="span-2">
+                  <span>Observaciones</span>
+                  <textarea id="observations" name="observations" rows="4" placeholder="Situaciones relevantes detectadas"></textarea>
+                </label>
+
+                <label class="span-2">
+                  <span>Posibles mejoras</span>
+                  <textarea id="suggestedImprovements" name="suggested_improvements" rows="4" placeholder="Ej. apagar luces de pasillo en recreos, aprovechar mejor la luz natural, revisar equipos encendidos sin uso"></textarea>
+                </label>
+
+                <div class="span-2 form-actions">
+                  <button type="submit" class="btn btn-primary" id="saveSurveyBtn">Guardar registro</button>
+                  <button type="reset" class="btn btn-secondary" id="cancelSurveyBtn">Cancelar</button>
+                </div>
+              </form>
+            </section>
+
+            <section class="panel">
+              <div class="section-header">
+                <div>
+                  <p class="eyebrow">AYUDA OPERATIVA</p>
+                  <h3>Qué mirar antes de guardar</h3>
+                </div>
+              </div>
+              <ul class="bullet-list">
+                <li>Registrar únicamente datos observados, sin inventar completitud para cerrar rápido.</li>
+                <li>Si el espacio está vacío y con luces encendidas, eso es una señal directa de consumo innecesario.</li>
+                <li>Si la luz natural es suficiente y aun así hay muchas luces encendidas, marcá la mejora sugerida.</li>
+                <li>El campo “Otro” en ubicación o equipos sólo suma valor si se especifica con claridad.</li>
+                <li>Guardar mal para terminar antes no acelera el proyecto; lo contamina.</li>
+              </ul>
+              <div class="report-block" id="liveValidationBox">Completá el formulario para cargar un nuevo registro.</div>
+            </section>
+          </section>
+        </section>
+
+        <section class="view hidden" id="recordsView">
+          <section class="panel">
+            <div class="section-header">
+              <div>
+                <p class="eyebrow">VISUALIZACIÓN DE DATOS</p>
+                <h3>Registros cargados</h3>
+              </div>
+              <span class="status-badge">Tabla filtrable</span>
+            </div>
+            <div class="export-bar">
+              <button id="exportCsvBtn" class="btn btn-primary">Exportar CSV</button>
+              <button id="exportJsonBtn" class="btn btn-secondary">Exportar JSON</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Hora</th>
+                    <th>Turno</th>
+                    <th>Ubicación</th>
+                    <th>Detalle</th>
+                    <th>Luces totales</th>
+                    <th>Luces encendidas</th>
+                    <th>% encendidas</th>
+                    <th>Equipos en uso</th>
+                    <th>Personas</th>
+                    <th>Luz natural</th>
+                    <th>Observaciones</th>
+                    <th>Mejoras</th>
+                    <th>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="recordsTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <section class="view hidden" id="reportsView">
+          <section class="grid two-columns">
+            <section class="panel">
+              <div class="section-header">
+                <div>
+                  <p class="eyebrow">PANEL DE RESULTADOS</p>
+                  <h3>Indicadores básicos</h3>
+                </div>
+              </div>
+              <div id="reportsInsightsList" class="report-summary"></div>
+            </section>
+            <section class="panel">
+              <div class="section-header">
+                <div>
+                  <p class="eyebrow">INFORME</p>
+                  <h3>Descarga y distribución</h3>
+                </div>
+              </div>
+              <div class="stack-actions">
+                <button class="btn btn-secondary" id="downloadReportJsonBtn">Descargar informe JSON</button>
+                <button class="btn btn-secondary" id="downloadDashboardPdfBtn">Descargar panel PDF</button>
+                <button class="btn btn-primary" id="printReportBtn">Imprimir resultados</button>
+              </div>
+              <div class="small-note">La impresión y el PDF toman la vista activa con los filtros aplicados. Eso evita exportar ruido.</div>
+            </section>
+          </section>
+        </section>
+
+        <section class="view hidden" id="settingsView">
+          <section class="panel">
+            <div class="section-header">
+              <div>
+                <p class="eyebrow">CONFIGURACIÓN</p>
+                <h3>Datos de la institución</h3>
+              </div>
+            </div>
+            <form id="profileForm" class="grid-form">
+              <label><span>Institución</span><input type="text" name="name" id="profileSchoolInput" required /></label>
+              <label><span>Nivel / área</span><input type="text" name="level" id="profileLevelInput" placeholder="Secundaria / Primaria / Técnica" /></label>
+              <label><span>Localidad</span><input type="text" name="city" id="profileCityInput" placeholder="Ciudad o localidad" /></label>
+              <label><span>Email de contacto</span><input type="email" name="public_contact_email" id="profileEmailInput" placeholder="energia@escuela.edu.ar" /></label>
+              <div class="span-2 form-actions">
+                <button class="btn btn-primary" id="saveProfileBtn" type="submit">Guardar cambios</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="panel" style="margin-top:20px;">
+            <div class="section-header">
+              <div>
+                <p class="eyebrow">SEGURIDAD</p>
+                <h3>Cambiar contraseña</h3>
+              </div>
+            </div>
+            <form id="changePasswordForm" class="grid-form">
+              <label>
+                <span>Nueva contraseña</span>
+                <input type="password" id="newPasswordInput" name="new_password" minlength="6" placeholder="Mínimo 6 caracteres" required />
+              </label>
+              <label>
+                <span>Confirmar nueva contraseña</span>
+                <input type="password" id="confirmPasswordInput" name="confirm_password" minlength="6" placeholder="Repetir contraseña" required />
+              </label>
+              <div class="span-2 form-actions">
+                <button class="btn btn-primary" id="changePasswordBtn" type="submit">Cambiar contraseña</button>
+              </div>
+            </form>
+          </section>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <footer class="footer">
+    <p>Copyright © 2026 Sebastian Portillo. All rights reserved. No one may copy, modify, distribute, or sell this software without written permission.</p>
+  </footer>
+
+  <div id="toast" class="toast hidden"></div>
+</body>
+</html>
